@@ -23,6 +23,7 @@ public:
     void exec() noexcept;
     void quit() noexcept;
 
+    static bool sendEvent(event_fn fn,EventLoop * = {}) noexcept;
     static bool postEvent(event_fn,EventLoop * = {}) noexcept;
     static bool postTimeEvent(uint32_t,event_fn,EventLoop * = {}) noexcept;
     static bool postTimeEvent(std::chrono::milliseconds,event_fn,EventLoop * = {}) noexcept;

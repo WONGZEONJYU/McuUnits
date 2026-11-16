@@ -45,6 +45,12 @@ namespace {
             { XUniquePtr<EventDispatcher>{this}; }
         }
 
+        void sendEvent(event_fn fn) noexcept {
+            RefGuard const g {this};
+            std::unique_lock lk {m_events_mtx_};
+            m_events_.push_front(std::move(fn));
+        }
+
         void postEvent(event_fn fn) noexcept {
             RefGuard const g {this};
             std::unique_lock lk {m_events_mtx_};
@@ -78,16 +84,18 @@ namespace {
             for (auto it { m_delayEvents_.begin() };it != m_delayEvents_.end();) {
                 auto && evt { *it };
                 auto && [t,e] { evt };
-                t ? m_events_.push_back(std::move(e)),it = m_delayEvents_.erase(it) : ++it;
+                if (!t) { ++it; continue; }
+                m_events_.push_back(std::move(e));
+                it = m_delayEvents_.erase(it);
             }
         }
 
         void processEventImpl() noexcept {
             for (auto const get {
-                [this]() noexcept{
+                [this]() noexcept-> event_fn {
                     std::unique_lock lk{m_events_mtx_};
-                    if (m_events_.empty()) { return event_fn{}; }
-                    auto ret{ std::move(m_events_.front()) };
+                    if (m_events_.empty()) { return {}; }
+                    auto ret {std::move(m_events_.front()) };
                     m_events_.pop_front();
                     return ret;
                 }
@@ -172,25 +180,25 @@ void EventLoop::exec() noexcept {
 void EventLoop::quit() noexcept
 { d_func()->m_exit.storeRelease(true); }
 
-bool EventLoop::postEvent(event_fn fn,EventLoop * const el) noexcept {
-    auto const current{ el ? el->m_d_ptr_->m_eventDispatcher : EventDispatcherTls::getCurrent() };
-    if (!current) { return {}; }
-    current->postEvent(std::move(fn));
-    return true;
-}
+#define sendORPostEvent(x) do {             \
+    auto const current{ el ?                    \
+        el->m_d_ptr_->m_eventDispatcher :       \
+        EventDispatcherTls::getCurrent() };     \
+    if (!current) { return {}; }                \
+    current->x;                                 \
+    return true;                                \
+} while (false)
 
-bool EventLoop::postTimeEvent(uint32_t const ms,event_fn fn ,EventLoop * const el) noexcept {
-    auto const current{ el ? el->m_d_ptr_->m_eventDispatcher : EventDispatcherTls::getCurrent() };
-    if (!current) { return {}; }
-    current->postTimeEvent(std::move(fn),ms);
-    return true;
-}
+bool EventLoop::sendEvent(event_fn fn,EventLoop * const el) noexcept
+{ sendORPostEvent(sendEvent(std::move(fn))); }
 
-bool EventLoop::postTimeEvent(std::chrono::milliseconds const ms,event_fn fn,EventLoop * const el) noexcept {
-    auto const current{ el ? el->m_d_ptr_->m_eventDispatcher : EventDispatcherTls::getCurrent() };
-    if (!current) { return {}; }
-    current->postTimeEvent(std::move(fn),ms);
-    return true;
-}
+bool EventLoop::postEvent(event_fn fn,EventLoop * const el) noexcept
+{ sendORPostEvent(postEvent(std::move(fn))); }
+
+bool EventLoop::postTimeEvent(uint32_t const ms,event_fn fn ,EventLoop * const el) noexcept
+{ sendORPostEvent(postTimeEvent(std::move(fn),ms)); }
+
+bool EventLoop::postTimeEvent(std::chrono::milliseconds const ms,event_fn fn,EventLoop * const el) noexcept
+{ sendORPostEvent(postTimeEvent(std::move(fn),ms)); }
 
 #endif
