@@ -8,6 +8,7 @@
 #pragma once
 
 #include <xmemory.hpp>
+#include <xcontainer.hpp>
 
 namespace Coro::detail {
 
