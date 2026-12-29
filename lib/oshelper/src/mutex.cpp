@@ -6,7 +6,7 @@ Mutex::Mutex()
 #if configSUPPORT_STATIC_ALLOCATION > 0
     :m_mtxHandle_ { xSemaphoreCreateMutexStatic(std::addressof(m_semaphore_)) }
 #else
-    m_mtxHandle_ { xSemaphoreCreateMutex() }
+    :m_mtxHandle_ { xSemaphoreCreateMutex() }
 #endif
 {   }
 
