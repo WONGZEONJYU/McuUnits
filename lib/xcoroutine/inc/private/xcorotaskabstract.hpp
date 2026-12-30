@@ -13,6 +13,13 @@
 #include <optional>
 #include <functional>
 #include <utility>
+#include <cstdlib>
+
+#if defined(__EXCEPTIONS)
+#define XCORO_DEFAULT_ERROR_CALLBACK [](auto const &){ throw; }
+#else
+#define XCORO_DEFAULT_ERROR_CALLBACK [](auto const &){ abort(); }
+#endif
 
 namespace Coro
 { template<typename T> class XCoroTask; }
@@ -63,37 +70,37 @@ namespace Coro::detail {
             std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>)
         )
         constexpr auto then(ThenCallback && callback) &
-        { return thenImplRef(*this, std::forward<ThenCallback>(callback),[](auto const & ){ throw; }); }
+        { return thenImplRef(*this, std::forward<ThenCallback>(callback),XCORO_DEFAULT_ERROR_CALLBACK); }
 
         template<typename ThenCallback> requires (
             std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>)
         )
         constexpr auto operator >>(ThenCallback && callback) &
-        { return thenImplRef(*this, std::forward<ThenCallback>(callback),[](auto const & ){ throw; }); }
+        { return thenImplRef(*this, std::forward<ThenCallback>(callback),XCORO_DEFAULT_ERROR_CALLBACK); }
 
         template<typename ThenCallback> requires (
             std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>)
         )
         constexpr auto operator |(ThenCallback && callback) &
-        { return thenImplRef(*this, std::forward<ThenCallback>(callback),[](auto const & ){ throw; }); }
+        { return thenImplRef(*this, std::forward<ThenCallback>(callback),XCORO_DEFAULT_ERROR_CALLBACK); }
 
         template<typename ThenCallback> requires (
             std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>)
         )
         constexpr auto then(ThenCallback && callback) &&
-        { return thenImpl(std::move(*this), std::forward<ThenCallback>(callback), [](auto const & ){ throw; }); }
+        { return thenImpl(std::move(*this), std::forward<ThenCallback>(callback), XCORO_DEFAULT_ERROR_CALLBACK); }
 
         template<typename ThenCallback> requires (
             std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>)
         )
         constexpr auto operator >>(ThenCallback && callback) &&
-        { return thenImpl(std::move(*this), std::forward<ThenCallback>(callback), [](auto const & ){ throw; }); }
+        { return thenImpl(std::move(*this), std::forward<ThenCallback>(callback), XCORO_DEFAULT_ERROR_CALLBACK); }
 
         template<typename ThenCallback> requires (
             std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>)
         )
         constexpr auto operator |(ThenCallback && callback) &&
-        { return thenImpl(std::move(*this), std::forward<ThenCallback>(callback), [](auto const & ){ throw; }); }
+        { return thenImpl(std::move(*this), std::forward<ThenCallback>(callback), XCORO_DEFAULT_ERROR_CALLBACK); }
 
         template<typename ThenCallback, typename ErrorCallback> requires (
             ( std::is_invocable_v<ThenCallback> || (!std::is_void_v<T> && std::is_invocable_v<ThenCallback, T>) )
@@ -192,29 +199,24 @@ namespace Coro::detail {
         auto errCb { std::forward<ErrorCallback>(errorCallback) };
         auto && taskImpl { static_cast< TaskImpl<T> const & >(task) };
 
-#undef CATCH_TASK_EXP
-#define CATCH_TASK_EXP catch (std::exception const & e) { co_return handleException<R>(errCb, e); }
-
-        if constexpr (std::is_void_v<typename TaskImpl<T>::value_type>) {
-
-#if 0
-            try { co_await taskImpl; }
-            CATCH_TASK_EXP
+#undef TRY_
+#if defined(__EXCEPTIONS)
+#define TRY_(x) \
+do { \
+    try { x; } \
+    catch (std::exception const & e) { co_return handleException<R>(errCb, e); } \
+} while (false)
 #else
-            co_await taskImpl;
+#define TRY_(x) do { x; } while (false)
 #endif
 
+        if constexpr (std::is_void_v<typename TaskImpl<T>::value_type>) {
+            TRY_(co_await taskImpl);
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb); }
             else { co_return invokeCb(thenCb); }
         } else {
             std::optional<T> value {};
-#if 0
-            try { value.emplace(std::move(co_await taskImpl)); }
-            CATCH_TASK_EXP
-#else
-            value.emplace(std::move(co_await taskImpl));
-#endif
-
+            TRY_(value.emplace(std::move(co_await taskImpl)));
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb , std::move(*value)); }
             else { co_return invokeCb(thenCb , std::move(*value)); }
         }
@@ -230,29 +232,19 @@ namespace Coro::detail {
         auto && taskImpl { static_cast< TaskImpl<T> const & >(task) };
 
         if constexpr (std::is_void_v<typename TaskImpl<T>::value_type>) {
-#if 0
-            try { co_await taskImpl; }
-            CATCH_TASK_EXP
-#else
-            co_await taskImpl;
-#endif
-
+            TRY_(co_await taskImpl);
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb); }
             else { co_return invokeCb(thenCb); }
         } else {
             std::optional<T> value {};
-#if 0
-            try { value.emplace(std::move(co_await taskImpl)); }
-            CATCH_TASK_EXP
-#else
-            value.emplace(std::move(co_await taskImpl));
-#endif
+            TRY_(value.emplace(std::move(co_await taskImpl)));
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb , std::move(*value)); }
             else { co_return invokeCb(thenCb , std::move(*value)); }
         }
     }
 
-#undef CATCH_TASK_EXP
+#undef TRY_
+#undef XCORO_DEFAULT_ERROR_CALLBACK
 #undef XCoroTaskAbstractClass
 #undef XCoroTaskAbstractClassTemplate
 

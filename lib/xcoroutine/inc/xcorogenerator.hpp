@@ -7,6 +7,7 @@
 #include <variant>
 #include <exception>
 #include <coroutine>
+#include <cstdlib>
 
 namespace Coro {
 
@@ -29,8 +30,13 @@ namespace Coro {
             constexpr auto final_suspend() noexcept
             { m_value_ = {}; return std::suspend_always {}; }
 
+#if defined(__EXCEPTIONS)
             void unhandled_exception() noexcept
             { m_exception_ = std::current_exception(); }
+#else
+            void unhandled_exception() noexcept
+            { abort(); }
+#endif
 
             constexpr auto yield_value(value_type & value) noexcept
             { m_value_ = std::addressof(value); return std::suspend_always {}; }
@@ -49,8 +55,13 @@ namespace Coro {
             [[nodiscard]] constexpr auto finished() const noexcept
             { return !m_value_; }
 
+#if defined(__EXCEPTIONS)
             void rethrowIfException() const
             { if (m_exception_) { std::rethrow_exception(m_exception_); } }
+#else
+            void rethrowIfException() const
+            { if (m_exception_) { abort(); } }
+#endif
 
             template<typename U>
             constexpr auto await_transform(U &&) = delete;

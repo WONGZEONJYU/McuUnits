@@ -9,6 +9,7 @@
 #include <coroutine>
 #include <iterator>
 #include <exception>
+#include <cstdlib>
 
 namespace Coro {
 
@@ -39,16 +40,26 @@ namespace Coro {
             constexpr auto final_suspend() noexcept
                 -> XAsyncGeneratorYieldOperation;
 
+#if defined(__EXCEPTIONS)
             void unhandled_exception() noexcept
             { m_exception_ = std::current_exception(); }
+#else
+            void unhandled_exception() noexcept
+            { abort(); }
+#endif
 
             static constexpr void return_void() noexcept {}
 
             [[nodiscard]] constexpr bool finished() const noexcept
             { return !m_currentValue_; }
 
+#if defined(__EXCEPTIONS)
             void rethrow_if_unhandled_exception() const
             { if (m_exception_) { std::rethrow_exception(m_exception_); } }
+#else
+            void rethrow_if_unhandled_exception() const
+            { if (m_exception_) { abort(); } }
+#endif
 
             virtual ~XAsyncGeneratorPromiseAbstract() = default;
 

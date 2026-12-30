@@ -47,25 +47,25 @@ namespace {
 
         void sendEvent(event_fn fn) noexcept {
             RefGuard const g {this};
-            std::unique_lock lk {m_events_mtx_};
+            std::lock_guard lk {m_events_mtx_};
             m_events_.push_front(std::move(fn));
         }
 
         void postEvent(event_fn fn) noexcept {
             RefGuard const g {this};
-            std::unique_lock lk {m_events_mtx_};
+            std::lock_guard lk {m_events_mtx_};
             m_events_.push_back(std::move(fn));
         }
 
         void postTimeEvent(event_fn fn,uint32_t ms) noexcept {
             RefGuard const g {this};
-            std::unique_lock lk {m_events_mtx_};
+            std::lock_guard lk {m_events_mtx_};
             m_delayEvents_.emplace(ms,std::move(fn));
         }
 
         void postTimeEvent(event_fn fn,std::chrono::milliseconds ms) noexcept {
             RefGuard const g {this};
-            std::unique_lock lk {m_events_mtx_};
+            std::lock_guard lk {m_events_mtx_};
             m_delayEvents_.emplace(ms,std::move(fn));
         }
 
@@ -80,7 +80,7 @@ namespace {
 
     private:
         void processTimeEvent() noexcept {
-            std::unique_lock lk {m_events_mtx_};
+            std::lock_guard lk {m_events_mtx_};
             for (auto it { m_delayEvents_.begin() };it != m_delayEvents_.end();) {
                 auto && evt { *it };
                 auto && [t,e] { evt };
@@ -93,7 +93,7 @@ namespace {
         void processEventImpl() noexcept {
             for (auto const get {
                 [this]() noexcept-> event_fn {
-                    std::unique_lock lk{m_events_mtx_};
+                    std::lock_guard lk {m_events_mtx_};
                     if (m_events_.empty()) { return {}; }
                     auto ret {std::move(m_events_.front()) };
                     m_events_.pop_front();
