@@ -125,7 +125,7 @@ bool WObjectPrivate::connectImpl(const WObject * const sender,void ** const sign
     auto const s {const_cast<WObject*>(sender)};
     auto const r {const_cast<WObject*>(receiver)};
 
-    if (type & WT::UniqueConnection && slot && &get(s)->connections) {
+    if (type & WT::UniqueConnection && slot && std::addressof(get(s)->connections)) {
 
         auto const connections{ &get(s)->connections };
             auto const * c2{ connections->signalVector.connectionsForSignal.first};

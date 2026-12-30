@@ -28,7 +28,17 @@ void XAbstractThreadPrivate::startHelper(std::size_t const uxStackDepth,
     m_finished = {};
     m_running = true;
 
-    auto const thName{ (XOStringStream{} << GET_STR(thread:) << m_th_cnt ).str() };
+    // Build the task name manually ("thread:<id>") without iostream machinery
+    char thName[16]{};
+    auto constexpr prefix{ GET_STR(thread:) };
+    std::size_t thLen{ 0 };
+    for (std::size_t i{ 0 }; prefix[i] != '\0' && thLen < sizeof(thName) - 1; ++i) { thName[thLen++] = prefix[i]; }
+    auto v{ m_th_cnt };
+    char digits[10]{};
+    std::size_t di{ 0 };
+    do { digits[di++] = static_cast<char>('0' + v % 10u); v /= 10u; } while (v != 0u && di < sizeof(digits));
+    while (di > 0 && thLen < sizeof(thName) - 1) { thName[thLen++] = digits[--di]; }
+    thName[thLen] = '\0';
 
     if (prio >= configMAX_PRIORITIES) { prio = configMAX_PRIORITIES - 1;}
 
@@ -36,7 +46,7 @@ void XAbstractThreadPrivate::startHelper(std::size_t const uxStackDepth,
 
 #if configSUPPORT_STATIC_ALLOCATION > 0
     if (puxStackBuffer && pxTaskBuffer) {
-        auto const th{ xTaskCreateStatic(start,thName.c_str(),uxStackDepth,this,prio
+        auto const th{ xTaskCreateStatic(start,thName,uxStackDepth,this,prio
             ,static_cast<StackType_t*>(puxStackBuffer),static_cast<StaticTask_t*>(pxTaskBuffer)) };
         setInfo(th);
         return;
@@ -45,7 +55,7 @@ void XAbstractThreadPrivate::startHelper(std::size_t const uxStackDepth,
 
 #if configSUPPORT_DYNAMIC_ALLOCATION > 0
     TaskHandle_t th{};
-    xTaskCreate(start,thName.c_str(),uxStackDepth,this,prio,std::addressof(th));
+    xTaskCreate(start,thName,uxStackDepth,this,prio,std::addressof(th));
     setInfo(th);
 #endif
 }

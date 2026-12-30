@@ -1,6 +1,7 @@
-CreateStaticModule(
-        TARGET_NAME "XContainer"
-        SOURCES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/src
-        INCLUDES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/inc
-        LINK_LIB XTools XMemory
+McuUnitsAddModule(
+    NAME XContainer
+    INCLUDES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    SOURCES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/src
+    LINK_LIB XGlobal XTools XMemory
+    FREERTOS ON
 )

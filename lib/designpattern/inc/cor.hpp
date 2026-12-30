@@ -2,6 +2,7 @@
 #define X_COR_HPP 1
 
 #include <xclasshelpermacros.hpp>
+#include <xtypetraits.hpp>
 #include <tuple>
 
 enum class NonConst{};

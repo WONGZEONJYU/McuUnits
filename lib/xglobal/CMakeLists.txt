@@ -1,5 +1,5 @@
-CreateStaticModule(
-        TARGET_NAME "XGlobal"
-        SOURCES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/src
-        INCLUDES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/inc
+McuUnitsAddModule(
+    NAME XGlobal
+    INCLUDES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/inc
+    SOURCES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/src
 )

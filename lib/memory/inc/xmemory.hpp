@@ -12,6 +12,43 @@
 #include <task.h>
 #endif
 
+namespace XPrivate {
+
+// ---- 统一的内存分配/释放封装 ----
+// 本文件中所有“通过宏选择 FreeRTOS / 标准库分配器”的代码收口在这里：
+//   - 启用 FreeRTOS 且 configSUPPORT_DYNAMIC_ALLOCATION > 0 时：
+//     使用 pvPortMalloc / vPortFree（taskENTER_CRITICAL / taskEXIT_CRITICAL 保护）；
+//   - 其他情况（未启用 FreeRTOS，或 FreeRTOS 已启用但 configSUPPORT_DYNAMIC_ALLOCATION == 0，
+//     此时 FreeRTOS 不提供 pvPortMalloc / vPortFree）：
+//     使用标准库 malloc / free。
+
+#if (defined(FREERTOS) || defined(USE_FREERTOS)) && defined(configSUPPORT_DYNAMIC_ALLOCATION) && (configSUPPORT_DYNAMIC_ALLOCATION > 0)
+
+    constexpr void *x_alloc(std::size_t const bytes) noexcept {
+        taskENTER_CRITICAL();
+        auto const ptr { pvPortMalloc(bytes) };
+        taskEXIT_CRITICAL();
+        return ptr;
+    }
+
+    constexpr void x_free(void * const p) noexcept {
+        taskENTER_CRITICAL();
+        vPortFree(p);
+        taskEXIT_CRITICAL();
+    }
+
+#else
+
+    constexpr void *x_alloc(std::size_t const bytes) noexcept
+    { return malloc(bytes); }
+
+    constexpr void x_free(void * const p) noexcept
+    { free(p); }
+
+#endif
+
+} // namespace XPrivate
+
 template<typename Tp_> struct XAllocator {
 
     using value_type = Tp_;
@@ -21,34 +58,11 @@ template<typename Tp_> struct XAllocator {
     template<typename Other>
     constexpr X_IMPLICIT XAllocator(XAllocator<Other> const &) {}
 
-#if (defined(FREERTOS) || defined(USE_FREERTOS)) && defined(configSUPPORT_DYNAMIC_ALLOCATION)
+    static constexpr value_type * allocate(std::size_t const count) noexcept
+    { return static_cast<value_type*>( XPrivate::x_alloc(count * sizeof(value_type)) ); }
 
-#if configSUPPORT_DYNAMIC_ALLOCATION > 0
-
-    static constexpr value_type * allocate(std::size_t const count) noexcept {
-        taskENTER_CRITICAL();
-        auto const ptr { static_cast<value_type*>( pvPortMalloc(count * sizeof(value_type)) ) };
-        taskEXIT_CRITICAL();
-        return ptr;
-    }
-
-    static constexpr void deallocate(value_type * const p, size_t) noexcept {
-        taskENTER_CRITICAL();
-        vPortFree(p);
-        taskEXIT_CRITICAL();
-    }
-
-#endif
-
-#else
-
-    static value_type * allocate(std::size_t const count) noexcept
-    { return static_cast<value_type*>( malloc(count * sizeof(value_type)) ); }
-
-    static void deallocate(value_type * const p,size_t) noexcept
-    { free(p); }
-
-#endif
+    static constexpr void deallocate(value_type * const p, size_t) noexcept
+    { XPrivate::x_free(p); }
 
     friend constexpr bool operator==(const XAllocator &, const XAllocator &) noexcept
     { return true; }
@@ -73,21 +87,7 @@ template<typename Tp_> struct XDeleter {
     static constexpr void cleanup(value_type * const pointer) noexcept {
 
         static_assert(sizeof(value_type) > static_cast<std::size_t>(0),"value_type must be a complete type!");
-#if (defined(FREERTOS) || defined(USE_FREERTOS)) && defined(configSUPPORT_DYNAMIC_ALLOCATION)
-
-#if configSUPPORT_DYNAMIC_ALLOCATION > 0
-
-        taskENTER_CRITICAL();
-        vPortFree(pointer);
-        taskEXIT_CRITICAL();
-
-#endif
-
-#else
-
-        free(pointer);
-
-#endif
+        XPrivate::x_free(pointer);
     }
 
     constexpr void operator()(value_type * const pointer) const noexcept
@@ -133,22 +133,7 @@ public:
     static constexpr void cleanup(void * const pointer) noexcept {
         static_assert(!std::is_void_v<value_type>,"can't delete pointer to incomplete type");
         static_assert(sizeof(type) > static_cast<std::size_t>(0),"can't delete pointer to incomplete type!");
-
-#if (defined(FREERTOS) || defined(USE_FREERTOS)) && defined(configSUPPORT_DYNAMIC_ALLOCATION)
-
-#if configSUPPORT_DYNAMIC_ALLOCATION > 0
-
-        taskENTER_CRITICAL();
-        vPortFree(pointer);
-        taskEXIT_CRITICAL();
-
-#endif
-
-#else
-
-        free(pointer);
-
-#endif
+        XPrivate::x_free(pointer);
     }
 
     template<typename Up_> requires std::is_constructible_v<Up_(*)[],Tp_(*)[]>
@@ -172,13 +157,7 @@ template<typename Tp_,typename ...Args,typename Ret = XUniquePtr<Tp_>>
     requires ( std::negation_v< std::is_array<Tp_> > )
 constexpr auto makeUnique(Args && ...args) noexcept -> Ret {
 
-#if (defined(FREERTOS) || defined(USE_FREERTOS)) && defined(configSUPPORT_DYNAMIC_ALLOCATION)
-    taskENTER_CRITICAL();
-    auto const rawPtr { static_cast<Tp_ *>(pvPortMalloc(sizeof(Tp_))) };
-    taskEXIT_CRITICAL();
-#else
-    auto const rawPtr { static_cast<Tp_ *>(malloc(sizeof(Tp_))) };
-#endif
+    auto const rawPtr { static_cast<Tp_ *>( XPrivate::x_alloc(sizeof(Tp_)) ) };
 
     if(!rawPtr) { return {}; }
     return XUniquePtr<Tp_>(std::ranges::construct_at(rawPtr, std::forward<Args>(args)...) , XDeleter<Tp_>{});
@@ -192,13 +171,7 @@ constexpr auto makeUnique(std::size_t const n) noexcept -> Ret {
     auto constexpr elements{ calculate_total_elements< std::remove_extent_t<Tp_> >() };
     auto const needElements{ n * elements };
 
-#if (defined(FREERTOS) || defined(USE_FREERTOS)) && defined(configSUPPORT_DYNAMIC_ALLOCATION)
-    taskENTER_CRITICAL();
-    auto const rawPtr { static_cast<std::add_pointer_t<Up_>>( pvPortMalloc(needElements * sizeof(Up_))) };
-    taskEXIT_CRITICAL();
-#else
-    auto const rawPtr { static_cast<std::add_pointer_t<Up_>>( malloc(needElements * sizeof(Up_))) };
-#endif
+    auto const rawPtr { static_cast<std::add_pointer_t<Up_>>( XPrivate::x_alloc(needElements * sizeof(Up_)) ) };
     if(!rawPtr) { return {}; }
 
     std::ranges::uninitialized_default_construct_n(rawPtr, needElements);
