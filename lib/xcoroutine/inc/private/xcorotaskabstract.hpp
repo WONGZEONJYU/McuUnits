@@ -17,12 +17,19 @@
 
 #if defined(__EXCEPTIONS)
 #define XCORO_DEFAULT_ERROR_CALLBACK [](auto const &){ throw; }
+#define TRY_CATCH_(x) \
+do { \
+    try { x; } \
+    catch (std::exception const & e) { co_return handleException<R>(errCb, e); } \
+} while (false)
 #else
 #define XCORO_DEFAULT_ERROR_CALLBACK [](auto const &){ abort(); }
+#define TRY_CATCH_(x) do { x; } while (false)
 #endif
 
-namespace Coro
-{ template<typename T> class XCoroTask; }
+namespace Coro {
+    template<typename T> class XCoroTask;
+}
 
 namespace Coro::detail {
 
@@ -199,24 +206,13 @@ namespace Coro::detail {
         auto errCb { std::forward<ErrorCallback>(errorCallback) };
         auto && taskImpl { static_cast< TaskImpl<T> const & >(task) };
 
-#undef TRY_
-#if defined(__EXCEPTIONS)
-#define TRY_(x) \
-do { \
-    try { x; } \
-    catch (std::exception const & e) { co_return handleException<R>(errCb, e); } \
-} while (false)
-#else
-#define TRY_(x) do { x; } while (false)
-#endif
-
         if constexpr (std::is_void_v<typename TaskImpl<T>::value_type>) {
-            TRY_(co_await taskImpl);
+            TRY_CATCH_(co_await taskImpl);
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb); }
             else { co_return invokeCb(thenCb); }
         } else {
             std::optional<T> value {};
-            TRY_(value.emplace(std::move(co_await taskImpl)));
+            TRY_CATCH_(value.emplace(std::move(co_await taskImpl)));
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb , std::move(*value)); }
             else { co_return invokeCb(thenCb , std::move(*value)); }
         }
@@ -232,18 +228,18 @@ do { \
         auto && taskImpl { static_cast< TaskImpl<T> const & >(task) };
 
         if constexpr (std::is_void_v<typename TaskImpl<T>::value_type>) {
-            TRY_(co_await taskImpl);
+            TRY_CATCH_(co_await taskImpl);
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb); }
             else { co_return invokeCb(thenCb); }
         } else {
             std::optional<T> value {};
-            TRY_(value.emplace(std::move(co_await taskImpl)));
+            TRY_CATCH_(value.emplace(std::move(co_await taskImpl)));
             if constexpr (is_task_v<R>) { co_return co_await invokeCb(thenCb , std::move(*value)); }
             else { co_return invokeCb(thenCb , std::move(*value)); }
         }
     }
 
-#undef TRY_
+#undef TRY_CATCH_
 #undef XCORO_DEFAULT_ERROR_CALLBACK
 #undef XCoroTaskAbstractClass
 #undef XCoroTaskAbstractClassTemplate
